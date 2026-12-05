@@ -23,6 +23,14 @@ export default class Sensor extends DeviceBase {
         super(name, id, data)
     }
 
+    /** Sensors ask zigbee2mqtt to re-read their state at boot so post-reboot automation
+     *  decisions use current measurements instead of a possibly-stale cached value restored
+     *  from Redis. The cached value keeps serving the UI until the fresh report arrives.
+     * @returns {boolean} true */
+    shouldRequestFreshReadOnBoot() {
+        return true
+    }
+
     /** Return the log prefix label for sensors.
      * @returns {string} */
     getLogPrefix() {

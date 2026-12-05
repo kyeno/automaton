@@ -175,6 +175,7 @@ const defaultTestScripts = [
   'test-mqtt-dedupe-exempt.js',
   'test-mqtt-soil-moisture-dedupe.js',
   'test-command-reassert.js',
+  'test-boot-fresh-read.js',
   'test-ai-intent-parsing.js',
   'test-ai-intent-execution.js',
   'test-ai-virtual-devices.js',

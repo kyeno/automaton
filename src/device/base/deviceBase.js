@@ -643,6 +643,14 @@ export default class DeviceBase {
                 this.#armMotionWatchdog()
             }
         }
+
+        //  Bug 1 (post-reboot): a sensor's cached reading can be stale after a restart, so
+        //  automation decisions would run against yesterday's lux. Ask zigbee2mqtt to re-read
+        //  opted-in devices; the cached value keeps serving the UI until the fresh report lands,
+        //  at which point handleMqttMessage refreshes #stateLast and decisions use it.
+        if (this.shouldRequestFreshReadOnBoot()) {
+            this.requestFreshReadOnBoot()
+        }
     }
 
     //  -- Identity accessors -----------------------------------------------
@@ -734,6 +742,26 @@ export default class DeviceBase {
      * @returns {boolean} false by default */
     shouldTrackOrigin() {
         return false
+    }
+
+    /** Whether this device should ask zigbee2mqtt to re-read its state at boot. Sensors
+     *  override this to true so post-reboot automation decisions use current measurements
+     *  instead of a possibly-stale cached value; actuators do not need it.
+     * @returns {boolean} false by default */
+    shouldRequestFreshReadOnBoot() {
+        return false
+    }
+
+    /** Publish a fresh-read request so zigbee2mqtt re-reads this device from the radio. The
+     *  response arrives as a normal state report and refreshes #stateLast via handleMqttMessage.
+     *  Called once from init() for devices that opt in via shouldRequestFreshReadOnBoot().
+     * @protected */
+    requestFreshReadOnBoot() {
+        if (!this.#mqttService) return
+        const prefix = this.#mqttService.getPrefix()
+        const topic = `${prefix}/${this.getName()}/get`
+        this.publish(topic, '')
+        LoggerService.debug(`Requested fresh state read via ${topic}`, `${this.getLogPrefix()}:${this.#name}`)
     }
 
     //  -- Origin classification tuning --------------------------------------

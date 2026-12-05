@@ -840,7 +840,7 @@ Every form below resolves to the same set of `{name, force}` targets:
 
 ### Force Semantics and Once Markers
 
-Forced runs bypass silence and daily-marker checks/writes. They retain human cooldowns and video suppression, and do not consume the daily budget.
+Forced runs bypass silence, daily-marker checks/writes, and the human-interaction cooldown. They retain video suppression and do not consume the daily budget.
 
 ### Daily Once Markers (`once`)
 
