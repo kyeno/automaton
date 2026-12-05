@@ -344,12 +344,19 @@ class SVideoPlayerMonitor {
         }
     }
 
-    /** Drop unconfirmed dwell time, but never re-send a toggle just because a reply was lost. */
+    /** Drop unconfirmed dwell time, but never re-send a toggle just because a reply was lost.
+     * @private
+     * @param {string} host - Host name */
     #interruptEndFrameDwell(host) {
         if (!this.#endFrameIdle.get(host)?.attempted) this.#endFrameIdle.delete(host)
     }
 
-    /** Update the one-shot idle timer from a fresh, raw player observation. */
+    /** Update the one-shot idle timer from a fresh, raw player observation.
+     * @private
+     * @param {string} host - Host name
+     * @param {Object} cfg - end_frame_shutdown config block (sequence, use_ai, optional TTS profile/overrides)
+     * @param {string} status - Raw provider status ('playing'|'paused'|'stopped')
+     * @param {{media: string, atEnd: boolean}|null} timeline - Idle timeline evidence (loaded file and end flag), or null when not determinable */
     #observeEndFrame(host, cfg, status, timeline) {
         const previous = this.#endFrameIdle.get(host)
         if (!timeline?.atEnd) {
@@ -376,7 +383,10 @@ class SVideoPlayerMonitor {
         })
     }
 
-    /** Attempt the configured OFF sequence once and report dispatch, not power state. */
+    /** Attempt the configured OFF sequence once and report dispatch, not power state.
+     * @private
+     * @param {string} host - Host name
+     * @param {Object} cfg - end_frame_shutdown config block (sequence, use_ai, optional TTS profile/overrides) */
     async #shutdownAtEndFrame(host, cfg) {
         const sequence = SequenceContainer.resolveSequence(cfg.sequence)
         if (!sequence || !await sequence.run('OFF')) {
@@ -396,7 +406,9 @@ class SVideoPlayerMonitor {
         })
     }
 
-    /** Load the locale's user bundle or shipped template, with English as a fallback. */
+    /** Load the locale's user bundle or shipped template, with English as a fallback.
+     * @private
+     * @returns {Object} Merged announcement bundle with 'dispatched' and 'unconfirmed' sections */
     #loadShutdownBundle() {
         const root = path.join(PROJECT_ROOT, 'etc', 'i18n')
         let bundle = {}
