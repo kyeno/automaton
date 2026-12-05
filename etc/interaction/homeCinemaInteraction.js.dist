@@ -1,0 +1,40 @@
+/**
+ * Home Cinema Interaction.
+ * Runs the "Home Cinema" sequence (ON phase) when triggered -- wired as the
+ * 4_double action of the dom_pilot_4 remote in interaction.yaml.
+ * Copyright (C) 2026 Ratan M. Kyeno <matt@prayam.com>
+ * Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+ */
+'use strict'
+
+import SequenceContainer from '../../src/sequence/container/sequenceContainer.js'
+import InteractionBase from '../../src/interaction/base/interactionBase.js'
+
+// --- Constants -----------------------------------------------------------
+
+/** Slug of the sequence this interaction runs ('Home Cinema'). */
+const SEQUENCE_SLUG = 'home_cinema'
+
+/** Phase sent down the sequence when triggered. */
+const COMMAND = 'ON'
+
+
+/** HomeCinemaInteraction class. */
+export default class HomeCinemaInteraction extends InteractionBase {
+    //  -- Constructor ------------------------------------------------------
+
+    /** Create HomeCinemaInteraction object. */
+    constructor() {
+        super({ name: 'HomeCinemaInteraction' })
+    }
+
+    //  -- Overrides --------------------------------------------------------
+
+    /** Run the Home Cinema sequence ON whenever triggered.
+     * @param {{trigger: string}|null} [triggerData] - Trigger metadata */
+    async execute(triggerData = null) {
+        const action = triggerData?.action || null
+        this.log(`Triggered by action "${action}" -- running ${SEQUENCE_SLUG} (${COMMAND})`)
+        await SequenceContainer.callCommand(SEQUENCE_SLUG, COMMAND)
+    }
+}

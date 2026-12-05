@@ -126,6 +126,7 @@ const defaultTestScripts = [
   'test-composite-conditions.js',
   'test-legacy-condition-keys.js',
   'test-interaction-cmd.js',
+  'test-home-cinema-interaction.js',
   'test-roller-shutters.js',
   'test-kitchen-countertop-led.js',
   'test-automation-state.js',
