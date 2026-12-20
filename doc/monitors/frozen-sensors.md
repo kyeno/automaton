@@ -14,7 +14,7 @@ is opt-in.
 alerts:
   frozen_sensors:
     enabled: true
-    unchanged_for: "24h"
+    unchanged_for: "48h"
     reminder_interval: "15m"
     silence_between: null         # independent quiet hours; e.g. "2300-0700"
     speak: true
@@ -29,7 +29,7 @@ alerts:
 |---------|---------|---------|
 | `enabled` | `true` | Enable monitoring of the configured devices |
 | `devices` | `{}` | Device name → `{property, unit?}`; one numeric property per device |
-| `unchanged_for` | `24h` | Time since the last observed reading change before marking a suspected freeze |
+| `unchanged_for` | `48h` | Time since the last observed reading change before marking a suspected freeze |
 | `reminder_interval` | `15m` | Minimum time between grouped voice reminders |
 | `silence_between` | `null` | Own local `HHmm-HHmm` quiet hours; null allows speech at any hour |
 | `speak` | `true` | Enable voice reminders; detection, recovery and email continue when false |
@@ -41,6 +41,8 @@ non-positive values fall back to the defaults. Use `enabled: false` to disable
 monitoring; disabling or removing a configured device clears its tracked baseline
 and incident on the next sweep. Re-enabling starts a fresh observation period.
 Configuration changes apply on the next sweep, without restarting the process.
+Increasing `unchanged_for` pauses existing alerts until the new interval has elapsed
+from the last observed change. It does not resend an already accepted email.
 
 ## Detection and recovery
 
@@ -63,10 +65,11 @@ A backward clock jump resets a future-dated baseline on the next valid reading.
 ## Grouped notifications
 
 - Initial detection: one email lists all newly frozen sensors, their properties and
-  readings. It is built from the locale's plain sentence, independently of AI,
-  speech availability and quiet hours.
+  readings. It uses AI when enabled, with the detailed plain sentence as a fallback,
+  independently of speech availability and quiet hours.
 - Reminders: one AI → TTS announcement lists all currently readable frozen sensors,
-  at most once per `reminder_interval`. AI failure uses plain TTS. Reminders never
+  at most once per `reminder_interval`. Plain TTS (including AI fallback) uses
+  `tts_one` or `tts_many` when available, otherwise `tts`. Reminders never
   send email. Overlapping sweeps share a single in-flight run.
 - Failed/unavailable initial mail stays pending and retries on later sweeps, including
   after restart. Pending incidents are grouped into one retry. Accepted mail is not

@@ -1,5 +1,11 @@
 # Independent frozen-sensor monitor language bundle. Copy to frozen-sensors.yaml to customize.
 # Tokens: frozen_sensors (names, properties, readings), frozen_window, frozen_count.
 frozen:
+  # Voice only: spoken_readings lists each sensor once. Keep tts for detailed mail.
+  properties:
+    soil_moisture: 'wilgotność gleby'
+  percent: 'procent'
+  tts_one: 'Uwaga. Od co najmniej {% frozen_window %} odczyt pozostaje bez zmian. {% spoken_readings %}. Sprawdź czujnik, mógł się zawiesić.'
+  tts_many: 'Uwaga. Od co najmniej {% frozen_window %} odczyty pozostają bez zmian. {% spoken_readings %}. Sprawdź czujniki, mogły się zawiesić.'
   tts: 'Uwaga: od co najmniej {% frozen_window %} nie zaobserwowano zmiany odczytów tych czujników: {% frozen_sensors %}. Mogły się zawiesić. Sprawdź czujniki; sam stały odczyt nie dowodzi awarii.'
   ai: 'Nie używaj narzędzi -- opieraj się tylko na podanych informacjach. Ostrzeż krótko, że te czujniki mogły się zawiesić, bo od co najmniej {% frozen_window %} nie zaobserwowano zmiany ich odczytów: {% frozen_sensors %}. Zaleć sprawdzenie czujników. Nie wnioskuj o potrzebie podlewania roślin ani nie twierdź, że awaria sprzętu jest pewna.'

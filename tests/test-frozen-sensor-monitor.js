@@ -15,6 +15,7 @@ import DatabaseService from '../src/service/databaseService.js'
 import StateService from '../src/service/stateService.js'
 import EventBus from '../src/service/eventBus.js'
 import LoggerService from '../src/service/loggerService.js'
+import I18nLoader from '../src/service/i18nLoader.js'
 import DeviceContainer from '../src/device/container/deviceContainer.js'
 import AiAssistant from '../src/ai/aiAssistant.js'
 import TtsService from '../src/service/ttsService.js'
@@ -50,7 +51,7 @@ function stub(singleton, method, replacement) {
     proto[method] = replacement
 }
 let settings = {
-    enabled: true, unchanged_for: '24h', reminder_interval: '15m',
+    enabled: true, reminder_interval: '15m',
     silence_between: null, speak: true, use_ai: true,
     devices: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`Plant ${i}`, { property: 'soil_moisture', unit: '%' }])),
 }
@@ -64,6 +65,8 @@ let aiUp = true
 let mailAccept = true
 let mailThrow = false
 let aiHandler = async () => 'Grouped AI warning'
+let locale = 'en_US'
+stub(I18nLoader, 'getLocale', () => locale)
 for (const level of ['debug', 'info', 'warn', 'error', 'trace']) stub(LoggerService, level, () => {})
 stub(ConfigService, 'get', (key, fallback) => key === 'alerts.frozen_sensors' ? settings : fallback)
 stub(DeviceContainer, 'findByName', (name) => readings.has(name) ? { getStateLast: () => ({ soil_moisture: readings.get(name) }) } : null)
@@ -83,8 +86,11 @@ try {
     assert.equal(timers[0].ms, MINUTE)
     assert.equal(frozen().length, 0, 'first reading is only a baseline')
     assert.equal(mail.length, 0)
+    await advance(24 * HOUR)
+    assert.equal(frozen().length, 0, 'default window no longer triggers at 24 hours')
     await advance(24 * HOUR - MINUTE)
     assert.equal(frozen().length, 0, 'not detected before a full unchanged interval')
+    assert.equal(mail.length + speech.length + prompts.length, 0)
     await advance(MINUTE)
     assert.equal(frozen().length, 10)
     assert.equal(mail.length, 1, 'ten simultaneous freezes produce ONE mail')
@@ -95,6 +101,7 @@ try {
     assert.equal(prompts.length, 2, 'ten freezes produce one grouped AI announcement')
     assert.equal(speech.length, 0, 'AI routing does not also speak plain TTS')
     assert.ok(prompts[0].includes('Plant 0') && prompts[0].includes('Plant 9'))
+    assert.match(prompts[1], /48 hours.*Plant 0 \(soil_moisture: 30%\)/)
     await advance(14 * MINUTE)
     assert.equal(prompts.length, 2)
     now += MINUTE
@@ -125,7 +132,7 @@ try {
 
     settings.silence_between = '0000-2359'
     const beforeQuiet = prompts.length
-    await advance(24 * HOUR)
+    await advance(48 * HOUR)
     assert.equal(mail.length, 2, 'a later freeze of the recovered probe starts a new mailed incident')
     assert.equal(mail.at(-1).message, 'Grouped AI warning')
     assert.equal(prompts.length, beforeQuiet + 1, 'quiet hours still allow AI email generation')
@@ -143,7 +150,7 @@ try {
     now += HOUR
     readings.set('Plant 0', 42)
     EventBus.publish('zigbee:Plant 0')
-    await advance(23 * HOUR)
+    await advance(47 * HOUR)
     assert.ok(!frozen().some((probe) => probe.name === 'Plant 0'))
     assert.equal(mail.length, 2, 'equal endpoints do not hide intervening reading changes')
 
@@ -169,6 +176,12 @@ try {
     aiUp = false
     await advance(15 * MINUTE)
     assert.equal(speech.length, 1, 'AI outage uses plain TTS fallback')
+    assert.match(speech[0], /These readings.*48 hours/)
+    assert.ok(!speech[0].includes('soil_moisture'))
+    for (const { name, value } of frozen()) {
+        assert.equal(speech[0].split(name).length, 2, 'one mention per sensor')
+        assert.equal(speech[0].split(`${value} percent`).length, 2, 'one mention per distinct reading')
+    }
     ttsUp = false
     const beforeOutage = prompts.length + speech.length
     await advance(15 * MINUTE)
@@ -186,7 +199,7 @@ try {
     assert.ok(!frozen().some((probe) => probe.name === 'Plant 4'))
 
     // Failed mail stays pending across restart and batches into a single retry.
-    settings = { ...settings, devices: { Retry: { property: 'soil_moisture', unit: '%' } }, speak: false }
+    settings = { ...settings, unchanged_for: '24h', devices: { Retry: { property: 'soil_moisture', unit: '%' } }, speak: false }
     readings.set('Retry', 40)
     await FrozenSensorMonitor.tick()
     mailAccept = false
@@ -226,6 +239,26 @@ try {
     const durable = await DatabaseService.getRuntimeState(FROZEN_SENSOR_STATE_KEY)
     assert.equal(durable.probes[0].value, 42)
     assert.equal(durable.probes[0].detectedAt, null)
+
+    // An accepted incident from the old window stays silent until the new threshold.
+    locale = 'pl_PL'
+    settings.use_ai = false
+    await advance(24 * HOUR)
+    assert.match(mail.at(-1).message, /Retry \(soil_moisture: 42%\)/)
+    const accepted = mail.length
+    const spoken = speech.length
+    await FrozenSensorMonitor.stop()
+    settings.unchanged_for = '48h'
+    await FrozenSensorMonitor.init()
+    await advance(24 * HOUR - MINUTE)
+    assert.equal(frozen().length, 0)
+    assert.equal(speech.length, spoken)
+    await advance(MINUTE)
+    assert.equal(frozen().length, 1)
+    assert.equal(mail.length, accepted, 'extending the window does not re-mail an accepted incident')
+    assert.deepEqual(speech.slice(spoken), [
+        'Uwaga. Od co najmniej 48 godzin odczyt pozostaje bez zmian. Retry, wilgotność gleby 42 procent. Sprawdź czujnik, mógł się zawiesić.',
+    ])
 
     await FrozenSensorMonitor.stop()
     readings.set('Retry', 42)

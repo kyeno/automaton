@@ -96,7 +96,7 @@ alerts:
   # Independent sensor-health monitor; see doc/monitors/frozen-sensors.md.
   frozen_sensors:
     enabled: true
-    unchanged_for: "24h"        # time since the last observed numeric change
+    unchanged_for: "48h"        # time since the last observed numeric change
     reminder_interval: "15m"   # grouped speech reminders; independent 1m sweep
     silence_between: null      # own quiet hours (HHmm-HHmm); null = speak at any hour
     speak: true

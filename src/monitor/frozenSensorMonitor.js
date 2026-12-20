@@ -29,6 +29,7 @@ import PROJECT_ROOT from '../lib/projectRoot.js'
 export const FROZEN_SENSOR_STATE_KEY = 'monitor:frozenSensors'
 /** Independent sweep cadence; device events handle recovery between sweeps. */
 const SWEEP_MS = 60_000
+const DEFAULT_UNCHANGED_MS = 48 * 3_600_000
 /** Logger and pipeline identity. */
 const LABEL = 'FrozenSensorMonitor'
 
@@ -36,6 +37,8 @@ const LABEL = 'FrozenSensorMonitor'
 class SFrozenSensorMonitor {
     /** Last observations and incident status, keyed by device name. @type {Map<string, object>} */
     #probes = new Map()
+    /** Current threshold also applies to incidents restored from a shorter window. */
+    #unchangedFor = DEFAULT_UNCHANGED_MS
     /** Epoch ms of the last successful grouped speech. @type {number|null} */
     #lastSpokenAt = null
     /** Independent sweep timer. @type {ReturnType<typeof setInterval>|null} */
@@ -192,11 +195,11 @@ class SFrozenSensorMonitor {
         const config = this.#config()
         const devices = this.#devices(config)
         this.#reconcile(devices)
-        const unchangedFor = this.#duration(config.unchanged_for, 86_400_000)
+        this.#unchangedFor = this.#duration(config.unchanged_for, DEFAULT_UNCHANGED_MS)
         for (const [name, entry] of devices) {
             if (!this.#observe(name, entry)) continue
             const probe = this.#probes.get(name)
-            if (probe.detectedAt === null && Date.now() - probe.changedAt >= unchangedFor) {
+            if (probe.detectedAt === null && Date.now() - probe.changedAt >= this.#unchangedFor) {
                 probe.detectedAt = Date.now()
                 probe.emailPending = true
                 this.#dirty = true
@@ -240,7 +243,10 @@ class SFrozenSensorMonitor {
      * @private
      * @returns {object[]} Frozen probes. */
     #frozen() {
-        return [...this.#probes.values()].filter((probe) => probe.detectedAt !== null).sort((a, b) => a.name.localeCompare(b.name))
+        const cutoff = Date.now() - this.#unchangedFor
+        return [...this.#probes.values()]
+            .filter((probe) => probe.detectedAt !== null && probe.changedAt <= cutoff)
+            .sort((a, b) => a.name.localeCompare(b.name))
     }
 
     /** Publish detached incident objects for UI and other runtime consumers.
@@ -316,14 +322,26 @@ class SFrozenSensorMonitor {
     async #announce(probes, config, speak, email) {
         const units = { ...temporal.getDurationUnits() }
         delete units.day
-        const duration = this.#duration(config.unchanged_for, 86_400_000)
+        const duration = this.#unchangedFor
+        const bundle = this.#bundle()
+        const frozen = bundle?.frozen
+        const spoken = probes.length === 1 ? frozen?.tts_one : frozen?.tts_many
         const tokens = {
             frozen_sensors: probes.map((probe) => `${probe.name} (${probe.property}: ${probe.value}${probe.unit})`).join(', '),
             frozen_window: temporal.msToHumanPhrase(duration, units) ?? temporal.millisecondsToHumanReadable(duration),
             frozen_count: String(probes.length),
         }
+        if (speak && spoken) {
+            // Only replace the plain voice line. AI and mail retain the full property details.
+            frozen.tts = spoken
+            tokens.spoken_readings = probes.map(({ name, property, value, unit }) => {
+                const label = frozen.properties?.[property] ?? property.replaceAll('_', ' ')
+                const suffix = unit === '%' ? frozen.percent ?? unit : unit
+                return `${name}, ${label} ${value} ${suffix}`.trim()
+            }).join('. ')
+        }
         return AnnouncementPipeline.announce({
-            bundle: this.#bundle(), section: 'frozen', tokens, label: LABEL,
+            bundle, section: 'frozen', tokens, label: LABEL,
             useAi: config.use_ai === true, speak,
             emitUi: speak, emitBridge: speak,
             email: email ? { kind: 'sensor_frozen', tokens } : null,
