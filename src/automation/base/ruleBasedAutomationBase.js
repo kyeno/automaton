@@ -636,9 +636,12 @@ export default class RuleBasedAutomationBase extends AutomationBase {
     /** Main execution flow shared by all rule-based automations.
      * @param {Object} [triggerData] - Info about what triggered this run
      * @param {string} [triggerData.trigger] - Trigger source identifier
+     * @param {string[]} [triggerData.triggerTopics] - Original topics for a coalesced EventBus run
      * @param {boolean} [triggerData.force] - When true (e.g., "/automation force" or an `invoke_automation` action), bypasses both checks and writes of */
     async execute(triggerData = null) {
         const triggerSource = triggerData?.trigger ?? 'unknown'
+        // Keep topic boundaries intact even if a device name contains a comma.
+        const sources = triggerData?.triggerTopics ?? [triggerData?.trigger]
         const forced = triggerData?.force === true
         const run = this.#beginRun(triggerSource, forced)
         this.log(`Triggered by: ${triggerSource}`, 'info')
@@ -716,6 +719,19 @@ export default class RuleBasedAutomationBase extends AutomationBase {
         for (const rule of rules) {
             //  Stand-down guard active: only rules that opted out participate.
             if (suppressionActive && rule.ignore_video_player_suppression !== true) continue
+
+            // Match the current batch or immediate caller, not persisted transition history.
+            if (rule.triggered_by !== undefined) {
+                const allowed = rule.triggered_by
+                if (!Array.isArray(allowed) || !allowed.length || allowed.some((s) => typeof s !== 'string' || !s.trim())) {
+                    this.log(`Rule "${rule.name}" requires a non-empty triggered_by list of sources, skipping`, 'warn')
+                    continue
+                }
+                if (!allowed.some((source) => sources.includes(source))) {
+                    this.log(`Rule "${rule.name}" not triggered by ${triggerSource}, skipping`, 'debug')
+                    continue
+                }
+            }
 
             //  Invoke-only rules (forced_only): respond solely to forced/delegated runs -- e.g.
             if (rule.forced_only === true && !forced) {

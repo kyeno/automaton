@@ -68,6 +68,8 @@ console.log('\n── Trigger coalescing ──\n')
     if (auto.calls[0]) {
         assert(String(auto.calls[0].trigger).includes('host-a'), 'consolidated trigger includes first topic')
         assert(String(auto.calls[0].trigger).includes('host-b'), 'consolidated trigger includes second topic')
+        assert(JSON.stringify(auto.calls[0].triggerTopics) === JSON.stringify(['videoPlayer:host-a', 'videoPlayer:host-b']),
+            'rule filters receive individual topics alongside the display label')
     } else {
         assert(false, 'consolidated trigger includes first topic')
         assert(false, 'consolidated trigger includes second topic')

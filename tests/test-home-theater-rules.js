@@ -43,6 +43,8 @@ import RuleBasedAutomationBase from '../src/automation/base/ruleBasedAutomationB
 import AutomationContainer from '../src/automation/container/automationContainer.js'
 import Autoloader from '../src/lib/autoloader.js'
 import videoPlayerMonitor from '../src/monitor/videoPlayerMonitor.js'
+import networkPresence from '../src/monitor/networkPresence.js'
+import AmbientLightsAutomation from '../etc/automation/ambientLightsAutomation.js'
 import MpcProvider from '../src/monitor/providers/mpc.js'
 import VlcProvider from '../src/monitor/providers/vlc.js'
 import HomeTheaterAutomation from '../etc/automation/homeTheaterBase.js'
@@ -181,6 +183,102 @@ class TestHomeTheater extends HomeTheaterAutomation {
 // Dark-enough context for the office rule set's local light-restore gate (illuminance < 900);
 // scenarios needing brighter daylight or other periods build their own instances.
 const CONTEXT = { timeOfDay: 'evening', illuminance: 800 }
+
+// Replay a quit through both owners. A later host shutdown still sees the same
+// persisted player transition, but must not force another light restore.
+{
+    const restoreClock = stubDate(11, 20, 2)
+    const context = { timeOfDay: 'night', illuminance: 1, sundawn: solar.getSunTimes(new Date()).sundawn.getTime() }
+    const lamp = makeStubDevice('Room Dimmer')
+    const devices = new Map([['Room_Dimmer', lamp]])
+    const office = new TestHomeTheater(devices, context)
+    const ambient = new AmbientLightsAutomation('/dev/null')
+    ambient.loadDevices = () => devices
+    ambient.buildContext = async () => context
+    const topic = 'videoPlayer:screen'
+    const offline = { video_player: { screen: ['offline'] } }
+    office.config = { rules: [
+        { name: 'Rollers', conditions: offline, invoke_automation: { name: 'Rollers', force: true } },
+        { name: 'Quit', triggered_by: [topic], conditions: {
+            ...offline, state_transition: { [topic]: { from: ['playing', 'paused', 'stopped'], to: 'offline' } }
+        }, invoke_automation: { name: 'AmbientLightsAutomation', force: true } },
+        { name: 'Pause', conditions: { video_player: { screen: ['paused', 'stopped'] } },
+            targets: { Room_Dimmer: { state: 'ON', brightness: { l1: 50, l2: 25 } } } }
+    ] }
+    const restore = { name: 'Pre-dawn dimmer', triggered_by: [office.name], forced_only: true,
+        conditions: { time_of_day: ['night', 'morning'], hour: { lt: 'sunrise' }, illuminance: { lt: 700 },
+            any_of: [{ presence: 'pc' }, { presence: 'screen' }] },
+        targets: { Room_Dimmer: { state: 'ON', brightness: { l1: 100, l2: 100 } } } }
+    ambient.config = { video_player_suppression: { screen: ['playing'], other: ['playing'] }, rules: [restore] }
+    const originalCall = containerPrototype.callAutomation
+    const presence = Object.getPrototypeOf(networkPresence)
+    const originalOnline = presence.isOnline
+    const db = Object.getPrototypeOf(DatabaseService)
+    const originalLast = db.lastTransition
+    let home = true
+    let fromState = 'playing'
+    let handoffs = 0
+    let rollers = 0
+    presence.isOnline = async (host) => home && host === 'screen'
+    db.lastTransition = async () => ({ fromState, toState: 'offline' })
+    containerPrototype.callAutomation = async (name, data) => {
+        if (name === 'Rollers') rollers++
+        if (name === 'AmbientLightsAutomation') {
+            handoffs++
+            await ambient.execute(data)
+        }
+    }
+    try {
+        await setVideoStatus('other', 'offline')
+        await setVideoStatus('screen', 'offline')
+        const batch = ['network:screen', topic]
+        await office.execute({ trigger: batch.join(','), triggerTopics: batch })
+        const full = () => lamp.calls.at(-1)?.payload
+        assert(lamp.calls.length === 1 && full().state === 'ON' && full().brightness.l1 === 100 && full().brightness.l2 === 100,
+            'direct pre-dawn quit with only the player host online restores both channels once')
+        await office.execute({ trigger: 'network:screen' })
+        assert(rollers === 2 && handoffs === 1, 'later network event still hands back rollers but not lights')
+        await office.execute({ trigger: 'videoPlayer:screen2', force: true })
+        await office.execute({ trigger: `zigbee:lamp,${topic}`, triggerTopics: [`zigbee:lamp,${topic}`] })
+        fromState = null
+        await office.execute({ trigger: topic })
+        assert(handoffs === 1, 'no partial topic, embedded comma, forced mismatch or initial offline restore')
+        for (const status of ['paused', 'stopped']) {
+            await setVideoStatus('screen', status)
+            await office.execute({ trigger: topic })
+            await ambient.execute({ trigger: 'zigbee:outdoor' })
+            assert(full().brightness.l1 === 50 && full().brightness.l2 === 25, `${status} stays dim on sensor events`)
+            fromState = status
+            await setVideoStatus('screen', 'offline')
+            await office.execute({ trigger: topic })
+            assert(full().brightness.l1 === 100 && full().brightness.l2 === 100, `${status} then quit restores full brightness`)
+        }
+        assert(lamp.calls.length === 5, 'multiple sessions in one night each restore once')
+        lamp.calls.length = 0
+        const forced = { trigger: office.name, force: true }
+        await ambient.execute({ trigger: 'BedroomVideoAutomation', force: true })
+        await ambient.execute({ trigger: 'manual', force: true })
+        await ambient.execute({ trigger: office.name })
+        await ambient.execute({ trigger: 'network:screen' })
+        home = false
+        await ambient.execute(forced)
+        home = true
+        context.illuminance = 700
+        await ambient.execute(forced)
+        context.illuminance = 1
+        await setVideoStatus('other', 'playing')
+        await ambient.execute(forced)
+        await setVideoStatus('other', 'offline')
+        context.sundawn = Date.now() - 60000
+        await ambient.execute(forced)
+        assert(!lamp.calls.length, 'caller, force, presence, lux, playback suppression and dawn gates remain effective')
+    } finally {
+        db.lastTransition = originalLast
+        presence.isOnline = originalOnline
+        containerPrototype.callAutomation = originalCall
+        restoreClock()
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Deployment shapes under test

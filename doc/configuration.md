@@ -852,6 +852,28 @@ on later evaluations. Redis keys are `auto:<name>:once:<rule-slug>`, with `:<per
 window-scoped rules. Markers store the local date; storage failures fail open.
 Forced runs neither check nor write markers. Debug output and skip logs show the window.
 
+### Current trigger filter (`triggered_by`)
+
+In the rule-based device engine, `triggered_by` is an optional rule-level, non-empty
+list of exact source strings. Any one may match. It filters an execution, not a
+subscription: declare the corresponding triggers on the automation too. A batched
+event matches any original topic. Delegated runs see only the immediate calling
+automation's name. Force does not bypass this filter. An invalid list skips the rule.
+
+```yaml
+- name: 'Restore lights on player departure only'
+  triggered_by: ['videoPlayer:my-pc']
+  conditions:
+    video_player: { my-pc: [offline] }
+    state_transition: { 'videoPlayer:my-pc': { from: [playing, paused, stopped], to: offline } }
+  invoke_automation: { name: AmbientLightsAutomation, force: true }
+```
+
+Unlike `state_transition`, this filter does not match an old transition on a later
+network-only tick. Keep roller delegation separate if it must still run on those ticks.
+For a restore specific to this caller, use `triggered_by: [HomeOfficeVideoAutomation]`
+and `forced_only: true` on the receiving rule. Leave unrelated socket rules unchanged.
+
 ### Invoke-Only Rules (`forced_only`)
 
 `forced_only: true` includes a rule only in `/automation force` or forced `invoke_automation` runs. Natural timer, sensor, and unforced manual runs skip it. Forced rules can run repeatedly without consuming daily markers.

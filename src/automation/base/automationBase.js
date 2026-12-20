@@ -172,7 +172,7 @@ export default class AutomationBase {
     //  -- Abstract method ----------------------------------------------------
 
     /** Main execution logic -- pure virtual; must be overridden by subclasses.
-     * @param {{trigger: string}|null} [triggerData] - Trigger metadata (e.g., `{trigger: 'zigbee:Living Room Light'}`)
+     * @param {{trigger: string, triggerTopics?: string[]}|null} [triggerData] - Trigger label and original EventBus topics
      * @throws {Error} If not overridden */
     execute(triggerData = null) {
         throw new Error('Method "execute()" must be implemented in subclasses.')
@@ -258,7 +258,7 @@ export default class AutomationBase {
             for (;;) {
                 const batch = this.#triggerQueue.splice(0)
                 if (batch.length === 0) break
-                await this.execute({ trigger: batch.join(',') })
+                await this.execute({ trigger: batch.join(','), triggerTopics: batch })
             }
         } catch (error) {
             LoggerService.error(`Error executing coalesced event trigger(s) for ${this.name}: ${error.message}`, `Auto:${this.name}`)
